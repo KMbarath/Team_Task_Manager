@@ -38,8 +38,8 @@ export function AuthProvider({ children }) {
     return res.data.user;
   }, []);
 
-  const signup = useCallback(async (name, email, password) => {
-    const res = await client.post("/auth/signup", { name, email, password });
+  const signup = useCallback(async (name, email, password, role = "member") => {
+    const res = await client.post("/auth/signup", { name, email, password, role });
     localStorage.setItem("wp_token", res.data.token);
     localStorage.setItem("wp_user", JSON.stringify(res.data.user));
     setUser(res.data.user);

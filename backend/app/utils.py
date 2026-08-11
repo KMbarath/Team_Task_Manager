@@ -12,9 +12,9 @@ def get_membership(project_id, user_id):
     return ProjectMember.query.filter_by(project_id=project_id, user_id=user_id).first()
 
 
-def is_project_admin(project_id, user_id):
+def is_project_lead(project_id, user_id):
     m = get_membership(project_id, user_id)
-    return bool(m and m.role == "admin")
+    return bool(m and m.role == "team_lead")
 
 
 def is_project_member(project_id, user_id):

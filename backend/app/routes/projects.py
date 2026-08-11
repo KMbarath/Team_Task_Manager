@@ -2,7 +2,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.extensions import db
 from app.models import Project, ProjectMember, User
-from app.utils import is_project_admin, is_project_member, get_membership, is_valid_email
+from app.utils import is_project_lead, is_project_member, get_membership, is_valid_email
 
 projects_bp = Blueprint("projects", __name__)
 
@@ -33,17 +33,27 @@ def create_project():
 
     if not name or len(name) < 2:
         return jsonify({"error": "Project name must be at least 2 characters"}), 400
+    if len(name) > 150:
+        return jsonify({"error": "Project name must be 150 characters or fewer"}), 400
+
+    user = User.query.get(user_id)
+    if user.role != "team_lead":
+        return jsonify({"error": "Only team leads can create projects"}), 403
 
     project = Project(name=name, description=description, owner_id=user_id)
-    db.session.add(project)
-    db.session.flush()  # get project.id
-
-    membership = ProjectMember(project_id=project.id, user_id=user_id, role="admin")
-    db.session.add(membership)
-    db.session.commit()
+    membership = None
+    try:
+        db.session.add(project)
+        db.session.flush()  # get project.id
+        membership = ProjectMember(project_id=project.id, user_id=user_id, role="team_lead")
+        db.session.add(membership)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": "Database error while creating project", "detail": str(e)}), 500
 
     d = project.to_dict(include_counts=True)
-    d["my_role"] = "admin"
+    d["my_role"] = "team_lead"
     return jsonify({"project": d}), 201
 
 
@@ -65,14 +75,16 @@ def get_project(project_id):
 def update_project(project_id):
     user_id = int(get_jwt_identity())
     project = Project.query.get_or_404(project_id)
-    if not is_project_admin(project_id, user_id):
-        return jsonify({"error": "Only project admins can update the project"}), 403
+    if not is_project_lead(project_id, user_id):
+        return jsonify({"error": "Only project leads can update the project"}), 403
 
     data = request.get_json(silent=True) or {}
     if "name" in data:
         name = (data.get("name") or "").strip()
         if not name or len(name) < 2:
             return jsonify({"error": "Project name must be at least 2 characters"}), 400
+        if len(name) > 150:
+            return jsonify({"error": "Project name must be 150 characters or fewer"}), 400
         project.name = name
     if "description" in data:
         project.description = (data.get("description") or "").strip()
@@ -86,8 +98,8 @@ def update_project(project_id):
 def delete_project(project_id):
     user_id = int(get_jwt_identity())
     project = Project.query.get_or_404(project_id)
-    if not is_project_admin(project_id, user_id):
-        return jsonify({"error": "Only project admins can delete the project"}), 403
+    if not is_project_lead(project_id, user_id):
+        return jsonify({"error": "Only project leads can delete the project"}), 403
 
     db.session.delete(project)
     db.session.commit()
@@ -113,8 +125,8 @@ def list_members(project_id):
 def add_member(project_id):
     user_id = int(get_jwt_identity())
     Project.query.get_or_404(project_id)
-    if not is_project_admin(project_id, user_id):
-        return jsonify({"error": "Only project admins can add members"}), 403
+    if not is_project_lead(project_id, user_id):
+        return jsonify({"error": "Only project leads can add members"}), 403
 
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip().lower()
@@ -122,8 +134,8 @@ def add_member(project_id):
 
     if not is_valid_email(email):
         return jsonify({"error": "A valid email is required"}), 400
-    if role not in ("admin", "member"):
-        return jsonify({"error": "Role must be 'admin' or 'member'"}), 400
+    if role not in ("team_lead", "member"):
+        return jsonify({"error": "Role must be 'team_lead' or 'member'"}), 400
 
     target = User.query.filter_by(email=email).first()
     if not target:
@@ -143,8 +155,8 @@ def add_member(project_id):
 def update_member_role(project_id, member_user_id):
     user_id = int(get_jwt_identity())
     Project.query.get_or_404(project_id)
-    if not is_project_admin(project_id, user_id):
-        return jsonify({"error": "Only project admins can change roles"}), 403
+    if not is_project_lead(project_id, user_id):
+        return jsonify({"error": "Only project leads can change roles"}), 403
 
     membership = get_membership(project_id, member_user_id)
     if not membership:
@@ -152,12 +164,12 @@ def update_member_role(project_id, member_user_id):
 
     data = request.get_json(silent=True) or {}
     role = (data.get("role") or "").strip().lower()
-    if role not in ("admin", "member"):
-        return jsonify({"error": "Role must be 'admin' or 'member'"}), 400
+    if role not in ("team_lead", "member"):
+        return jsonify({"error": "Role must be 'team_lead' or 'member'"}), 400
 
     project = Project.query.get(project_id)
-    if membership.user_id == project.owner_id and role != "admin":
-        return jsonify({"error": "The project owner must remain an admin"}), 400
+    if membership.user_id == project.owner_id and role != "team_lead":
+        return jsonify({"error": "The project owner must remain a team lead"}), 400
 
     membership.role = role
     db.session.commit()
@@ -169,8 +181,8 @@ def update_member_role(project_id, member_user_id):
 def remove_member(project_id, member_user_id):
     user_id = int(get_jwt_identity())
     project = Project.query.get_or_404(project_id)
-    if not is_project_admin(project_id, user_id):
-        return jsonify({"error": "Only project admins can remove members"}), 403
+    if not is_project_lead(project_id, user_id):
+        return jsonify({"error": "Only project leads can remove members"}), 403
 
     if member_user_id == project.owner_id:
         return jsonify({"error": "Cannot remove the project owner"}), 400

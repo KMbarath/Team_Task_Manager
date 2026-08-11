@@ -13,6 +13,7 @@ def signup():
     name = (data.get("name") or "").strip()
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
+    role = (data.get("role") or "member").strip().lower()
 
     if not name or len(name) < 2:
         return jsonify({"error": "Name must be at least 2 characters"}), 400
@@ -20,11 +21,13 @@ def signup():
         return jsonify({"error": "A valid email is required"}), 400
     if len(password) < 6:
         return jsonify({"error": "Password must be at least 6 characters"}), 400
+    if role not in ("team_lead", "member"):
+        return jsonify({"error": "Role must be 'team_lead' or 'member'"}), 400
 
     if User.query.filter_by(email=email).first():
         return jsonify({"error": "An account with this email already exists"}), 409
 
-    user = User(name=name, email=email)
+    user = User(name=name, email=email, role=role)
     user.set_password(password)
     db.session.add(user)
     db.session.commit()

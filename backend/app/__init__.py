@@ -1,8 +1,29 @@
 import os
 from flask import Flask, jsonify
 from flask_cors import CORS
+from sqlalchemy import inspect, text
 from app.extensions import db, jwt
 from app.config import Config
+
+
+def _ensure_db_schema(app):
+    inspector = inspect(db.engine)
+    if inspector.has_table("users"):
+        columns = [col["name"] for col in inspector.get_columns("users")]
+        if "role" not in columns:
+            db.session.execute(
+                text("ALTER TABLE users ADD COLUMN role ENUM('team_lead','member') NOT NULL DEFAULT 'member'")
+            )
+    if inspector.has_table("project_members"):
+        columns = [col["name"] for col in inspector.get_columns("project_members")]
+        if "role" in columns:
+            try:
+                db.session.execute(text("UPDATE project_members SET role = 'team_lead' WHERE role = 'admin'"))
+                db.session.execute(
+                    text("ALTER TABLE project_members MODIFY COLUMN role ENUM('team_lead','member') NOT NULL DEFAULT 'member'")
+                )
+            except Exception:
+                pass
 
 
 def create_app(config_class=Config):
@@ -20,11 +41,13 @@ def create_app(config_class=Config):
     from app.routes.projects import projects_bp
     from app.routes.tasks import tasks_bp
     from app.routes.dashboard import dashboard_bp
+    from app.routes.messages import messages_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(projects_bp, url_prefix="/api/projects")
     app.register_blueprint(tasks_bp, url_prefix="/api")
     app.register_blueprint(dashboard_bp, url_prefix="/api/dashboard")
+    app.register_blueprint(messages_bp, url_prefix="/api")
 
     @app.get("/api/health")
     def health():
@@ -56,6 +79,7 @@ def create_app(config_class=Config):
         return jsonify({"error": "Token has expired"}), 401
 
     with app.app_context():
+        _ensure_db_schema(app)
         db.create_all()
 
     return app

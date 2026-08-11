@@ -345,7 +345,23 @@ button, input, select, textarea { font-family: inherit; }
   flex-shrink: 0;
 }
 .role-badge.admin { background: var(--accent-dim); color: var(--accent-ink); }
+.role-badge.team_lead { background: var(--blue-dim); color: var(--blue); }
 .role-badge.member { background: var(--slate-dim); color: var(--slate); }
+
+.chat-message {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--line-soft);
+}
+.chat-message-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
 
 /* progress rail: signature element showing todo/in_progress/done as a track */
 .progress-rail {

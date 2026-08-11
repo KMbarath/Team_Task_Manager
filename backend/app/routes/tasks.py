@@ -3,7 +3,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.extensions import db
 from app.models import Task, Project
-from app.utils import is_project_admin, is_project_member, get_membership
+from app.utils import is_project_lead, is_project_member, get_membership
 
 tasks_bp = Blueprint("tasks", __name__)
 
@@ -46,13 +46,15 @@ def list_tasks(project_id):
 def create_task(project_id):
     user_id = int(get_jwt_identity())
     Project.query.get_or_404(project_id)
-    if not is_project_member(project_id, user_id):
-        return jsonify({"error": "You are not a member of this project"}), 403
+    if not is_project_lead(project_id, user_id):
+        return jsonify({"error": "Only project leads can create tasks"}), 403
 
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip()
     if not title or len(title) < 2:
         return jsonify({"error": "Task title must be at least 2 characters"}), 400
+    if len(title) > 200:
+        return jsonify({"error": "Task title must be 200 characters or fewer"}), 400
 
     status = (data.get("status") or "todo").strip().lower()
     priority = (data.get("priority") or "medium").strip().lower()
@@ -113,14 +115,14 @@ def update_task(task_id):
         return err, code
 
     data = request.get_json(silent=True) or {}
-    is_admin = membership.role == "admin"
+    is_lead = membership.role == "team_lead"
     is_involved = task.created_by == user_id or task.assigned_to == user_id
 
-    if not is_admin and not is_involved:
+    if not is_lead and not is_involved:
         return jsonify({"error": "You can only update tasks you created or are assigned to"}), 403
 
-    # Members who aren't admins may only change status (and add notes to description).
-    if not is_admin:
+    # Members who aren't leads may only change status (and add notes to description).
+    if not is_lead:
         if "status" in data:
             status = (data.get("status") or "").strip().lower()
             if status not in VALID_STATUSES:
@@ -128,7 +130,7 @@ def update_task(task_id):
             task.status = status
         disallowed = {"title", "assigned_to", "priority", "due_date"} & set(data.keys())
         if disallowed:
-            return jsonify({"error": f"Only admins can change: {', '.join(sorted(disallowed))}"}), 403
+            return jsonify({"error": f"Only team leads can change: {', '.join(sorted(disallowed))}"}), 403
     else:
         if "title" in data:
             title = (data.get("title") or "").strip()
@@ -172,8 +174,8 @@ def delete_task(task_id):
     if err:
         return err, code
 
-    if membership.role != "admin" and task.created_by != user_id:
-        return jsonify({"error": "Only admins or the task creator can delete this task"}), 403
+    if membership.role != "team_lead" and task.created_by != user_id:
+        return jsonify({"error": "Only team leads or the task creator can delete this task"}), 403
 
     db.session.delete(task)
     db.session.commit()

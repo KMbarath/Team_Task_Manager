@@ -10,6 +10,7 @@ class User(db.Model):
     name = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(180), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.Enum("team_lead", "member", name="user_role"), nullable=False, default="member")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     owned_projects = db.relationship("Project", backref="owner", lazy=True)
@@ -22,7 +23,7 @@ class User(db.Model):
         return bcrypt.checkpw(raw_password.encode("utf-8"), self.password_hash.encode("utf-8"))
 
     def to_dict(self):
-        return {"id": self.id, "name": self.name, "email": self.email}
+        return {"id": self.id, "name": self.name, "email": self.email, "role": self.role}
 
 
 class Project(db.Model):
@@ -35,6 +36,7 @@ class Project(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     members = db.relationship("ProjectMember", backref="project", lazy=True, cascade="all, delete-orphan")
+    messages = db.relationship("Message", backref="project", lazy=True, cascade="all, delete-orphan")
     tasks = db.relationship("Task", backref="project", lazy=True, cascade="all, delete-orphan")
 
     def to_dict(self, include_counts=False):
@@ -54,6 +56,28 @@ class Project(db.Model):
         return data
 
 
+class Message(db.Model):
+    __tablename__ = "messages"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(db.Integer, db.ForeignKey("projects.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    content = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship("User", foreign_keys=[user_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "project_id": self.project_id,
+            "user_id": self.user_id,
+            "sender_name": self.user.name if self.user else None,
+            "content": self.content,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
 class ProjectMember(db.Model):
     __tablename__ = "project_members"
     __table_args__ = (db.UniqueConstraint("project_id", "user_id", name="uq_project_user"),)
@@ -61,7 +85,7 @@ class ProjectMember(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     project_id = db.Column(db.Integer, db.ForeignKey("projects.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
-    role = db.Column(db.Enum("admin", "member", name="member_role"), nullable=False, default="member")
+    role = db.Column(db.Enum("team_lead", "member", name="member_role"), nullable=False, default="member")
     joined_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self):

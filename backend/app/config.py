@@ -1,5 +1,6 @@
 import os
 from datetime import timedelta
+from urllib.parse import quote_plus
 
 
 def _build_db_uri():
@@ -15,8 +16,8 @@ def _build_db_uri():
 
     host = os.environ.get("MYSQLHOST", "localhost")
     port = os.environ.get("MYSQLPORT", "3306")
-    user = os.environ.get("MYSQLUSER", "root")
-    password = os.environ.get("MYSQLPASSWORD", "")
+    user = quote_plus(os.environ.get("MYSQLUSER", "root"))
+    password = quote_plus(os.environ.get("MYSQLPASSWORD", ""))
     database = os.environ.get("MYSQLDATABASE", "team_task_manager")
     return f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}"
 

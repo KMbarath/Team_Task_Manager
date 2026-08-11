@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import client from "../api/client";
 import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
@@ -23,6 +23,8 @@ export default function ProjectDetail() {
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [members, setMembers] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [chatInput, setChatInput] = useState("");
   const [tab, setTab] = useState("tasks");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -30,7 +32,7 @@ export default function ProjectDetail() {
   const [showMemberModal, setShowMemberModal] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState("all");
 
-  const isAdmin = project?.my_role === "admin";
+  const isLead = project?.my_role === "team_lead";
 
   function loadAll() {
     setLoading(true);
@@ -39,11 +41,13 @@ export default function ProjectDetail() {
       client.get(`/projects/${projectId}`),
       client.get(`/projects/${projectId}/tasks`),
       client.get(`/projects/${projectId}/members`),
+      client.get(`/projects/${projectId}/messages`),
     ])
-      .then(([p, t, m]) => {
+      .then(([p, t, m, msgs]) => {
         setProject(p.data.project);
         setTasks(t.data.tasks);
         setMembers(m.data.members);
+        setMessages(msgs.data.messages);
       })
       .catch((err) => {
         if (err.response?.status === 403) setError("You don't have access to this project.");
@@ -122,16 +126,17 @@ export default function ProjectDetail() {
           {project.description && <div className="page-subtitle">{project.description}</div>}
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          {isAdmin && (
+          {isLead && (
             <button className="btn btn-danger" onClick={deleteProject}>Delete project</button>
           )}
-          <button className="btn btn-accent" onClick={() => setShowTaskModal(true)}>+ New task</button>
+          {isLead && <button className="btn btn-accent" onClick={() => setShowTaskModal(true)}>+ New task</button>}
         </div>
       </div>
 
       <div className="tabs">
         <button className={`tab ${tab === "tasks" ? "active" : ""}`} onClick={() => setTab("tasks")}>Tasks</button>
         <button className={`tab ${tab === "members" ? "active" : ""}`} onClick={() => setTab("members")}>Members ({members.length})</button>
+        <button className={`tab ${tab === "chat" ? "active" : ""}`} onClick={() => setTab("chat")}>Chat</button>
       </div>
 
       {tab === "tasks" && (
@@ -160,8 +165,8 @@ export default function ProjectDetail() {
                     <div style={{ fontSize: 12, color: "var(--text-dim)", padding: "8px 4px" }}>No tasks</div>
                   )}
                   {colTasks.map((t) => {
-                    const canEdit = isAdmin || t.created_by === user.id || t.assigned_to === user.id;
-                    const canDelete = isAdmin || t.created_by === user.id;
+                    const canEdit = isLead || t.created_by === user.id || t.assigned_to === user.id;
+                    const canDelete = isLead || t.created_by === user.id;
                     return (
                       <div className="task-card" key={t.id}>
                         <div className="task-card-top">
@@ -205,9 +210,9 @@ export default function ProjectDetail() {
         <div className="card" style={{ padding: 16 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <div style={{ fontSize: 13, color: "var(--text-dim)" }}>
-              {isAdmin ? "Admins can add members and manage roles." : "Only project admins can manage members."}
+              {isLead ? "Team leads can add members and manage roles." : "Only team leads can manage members."}
             </div>
-            {isAdmin && <button className="btn btn-outline btn-sm" onClick={() => setShowMemberModal(true)}>+ Add member</button>}
+            {isLead && <button className="btn btn-outline btn-sm" onClick={() => setShowMemberModal(true)}>+ Add member</button>}
           </div>
           {members.map((m) => (
             <div className="member-row" key={m.user_id}>
@@ -215,10 +220,10 @@ export default function ProjectDetail() {
                 <div style={{ fontWeight: 600 }}>{m.name}</div>
                 <div style={{ color: "var(--text-dim)", fontSize: 13 }}>{m.email}</div>
               </div>
-              {isAdmin ? (
+              {isLead ? (
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <select value={m.role} onChange={(e) => changeMemberRole(m, e.target.value)} disabled={m.user_id === project.owner_id}>
-                    <option value="admin">Admin</option>
+                    <option value="team_lead">Team Lead</option>
                     <option value="member">Member</option>
                   </select>
                   {m.user_id !== project.owner_id && (
@@ -230,6 +235,51 @@ export default function ProjectDetail() {
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === "chat" && (
+        <div className="card" style={{ padding: 16, minHeight: 300, display: "flex", flexDirection: "column" }}>
+          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Project chat</div>
+          <div style={{ flex: 1, overflowY: "auto", marginBottom: 12, paddingRight: 4 }}>
+            {messages.length === 0 ? (
+              <div style={{ color: "var(--text-dim)", fontSize: 13 }}>No messages yet. Start a conversation with your team.</div>
+            ) : (
+              messages.map((msg) => (
+                <div key={msg.id} className="chat-message">
+                  <div className="chat-message-header">
+                    <strong>{msg.sender_name || "Unknown"}</strong>
+                    <span>{new Date(msg.created_at).toLocaleString()}</span>
+                  </div>
+                  <div>{msg.content}</div>
+                </div>
+              ))
+            )}
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!chatInput.trim()) return;
+              try {
+                const res = await client.post(`/projects/${projectId}/messages`, { content: chatInput.trim() });
+                setMessages((prev) => [...prev, res.data.message]);
+                setChatInput("");
+              } catch (err) {
+                alert(err.response?.data?.error || "Couldn't send message.");
+              }
+            }}
+            style={{ display: "flex", gap: 8, alignItems: "center" }}
+          >
+            <input
+              className="field"
+              type="text"
+              placeholder="Write a message..."
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              style={{ flex: 1 }}
+            />
+            <button className="btn btn-accent" type="submit">Send</button>
+          </form>
         </div>
       )}
 
@@ -366,7 +416,7 @@ function AddMemberModal({ projectId, onClose, onAdded }) {
           <label htmlFor="mrole">Role</label>
           <select id="mrole" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="member">Member</option>
-            <option value="admin">Admin</option>
+            <option value="team_lead">Team Lead</option>
           </select>
         </div>
         <div className="modal-actions">

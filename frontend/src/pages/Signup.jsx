@@ -8,6 +8,7 @@ export default function Signup() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState("member");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -16,7 +17,7 @@ export default function Signup() {
     setError("");
     setSubmitting(true);
     try {
-      await signup(name, email, password);
+      await signup(name, email, password, role);
       navigate("/");
     } catch (err) {
       setError(err.response?.data?.error || "Something went wrong. Please try again.");
@@ -49,6 +50,14 @@ export default function Signup() {
           <div className="field">
             <label htmlFor="password">Password</label>
             <input id="password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" />
+          </div>
+          <div className="field">
+            <label htmlFor="role">Role</label>
+            <select id="role" value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="member">Member</option>
+              <option value="team_lead">Team Lead</option>
+            </select>
+            <small className="field-hint">Team leads can create projects, assign tasks, and manage roles.</small>
           </div>
           <button className="btn btn-accent btn-block" type="submit" disabled={submitting}>
             {submitting ? "Creating account…" : "Create account"}
